@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Patrimônio">
+<title>Patrimônio — SuperVille</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=20261208">
+</head>
+<body>
+<header class="topo">
+  <div class="topo-in">
+    <a class="marca" href="index.html"><img src="logo.png" alt="SuperVille"><div><b>super<span>ville</span></b><small>Controle de Patrimônio</small></div></a>
+    <div class="topo-acoes"><a class="btn-topo" href="admin.html">🔐 Admin</a></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="meu"></section>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="busca">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    <input id="q" type="search" placeholder="Buscar por número, nome, modelo ou setor..." autocomplete="off">
+  </div>
+  <div class="chips" id="chips-cat"></div>
+
+  <div class="grid-itens" id="lista"><div class="carregando"><div class="spin"></div><span>Carregando patrimônios...</span></div></div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="jsqr.min.js"></script>
+<script src="core.js?v=20261208"></script>
+<script>
+(function(){
+var P = null, U = {}, filtroSt = '', filtroCat = '';
+var esc = SV.esc;
+
+SV.ouvirConfig(render);
+SV.ouvirPatrimonios(function(m){ P = m; render(); });
+SV.ouvirUsos(function(m){ U = m; render(); });
+setInterval(render, 30000);
+document.getElementById('q').addEventListener('input', renderLista);
+
+function visiveis(){ return SV.ordenar(P || {}).filter(function(p){ return p.situacao !== 'Baixado'; }); }
+
+function render(){
+  if (!P) return;
+  renderMeu(); renderStats(); renderChips(); renderLista();
+}
+
+// ── "Este aparelho" ──
+function renderMeu(){
+  var el = document.getElementById('meu'), id = SV.meuAparelho(), p = id && P[id];
+  if (!p) { el.innerHTML = ''; return; }
+  var u = U[id], st = SV.statusDe(p, u), h = '';
+  h += '<div class="meu"><button class="meu-trocar" id="meu-x">trocar</button><div class="meu-rot">📱 Este aparelho</div>' +
+       '<div class="meu-linha">' + SV.placa(p.id, 'placa-g') + '<div><b>' + esc(p.descricao) + '</b><small>' + esc(p.marcaModelo || '') + '</small></div></div>';
+  if (st === 'disp') {
+    h += '<button class="btn btn-pri btn-grande btn-bloco" id="meu-ret">▶️ Retirar este aparelho</button>';
+  } else if (u) {
+    var atr = SV.atrasado(u);
+    h += '<div class="meu-info' + (atr ? ' atraso' : '') + '">Com <strong>' + esc(u.nome) + '</strong>' + (u.setor ? ' · ' + esc(u.setor) : '') +
+         '<br>Desde ' + SV.fmtHora(u.inicio) + ' (há ' + SV.desde(u.inicio) + ') · ' + esc(SV.textoPrazo(u)) + '</div>' +
+         '<button class="btn btn-grande btn-bloco ' + (atr ? 'btn-perigo' : 'btn-sec') + '" id="meu-dev" style="' + (atr ? '' : 'background:#fff;color:#111') + '">↩️ Devolver aparelho</button>';
+  } else if (st === 'manut') {
+    h += '<div class="meu-info">🔧 Este aparelho está em <strong>manutenção</strong> e não pode ser retirado agora.</div>';
+  } else {
+    h += '<div class="meu-info">Este patrimônio não está disponível para retirada.</div>';
+  }
+  el.innerHTML = h + '</div>';
+  var b1 = document.getElementById('meu-ret'), b2 = document.getElementById('meu-dev');
+  if (b1) b1.onclick = function(){ SV.abrirRetirada(p); };
+  if (b2) b2.onclick = function(){ SV.abrirDevolucao(p, U[id]); };
+  document.getElementById('meu-x').onclick = function(){
+    SV.confirmar('Este celular deixará de ser identificado como o patrimônio <b>#' + esc(p.id) + '</b>.', { titulo: 'Trocar aparelho', ok: 'Remover' })
+      .then(function(ok){ if (ok) { SV.fixarAparelho(''); render(); } });
+  };
+}
+
+function renderStats(){
+  var v = visiveis(), c = { disp: 0, uso: 0, atraso: 0, manut: 0 };
+  v.forEach(function(p){ var s = SV.statusDe(p, U[p.id]); if (c[s] !== undefined) c[s]++; });
+  var itens = [['', v.length, 'Patrimônios', ''], ['disp', c.disp, 'Disponíveis', 'verde'], ['uso', c.uso, 'Em uso', 'azul'], ['atraso', c.atraso, 'Atrasados', 'verm']];
+  if (c.manut) itens.push(['manut', c.manut, 'Manutenção', 'lar']);
+  document.getElementById('stats').innerHTML = itens.map(function(i){
+    return '<button class="stat ' + i[3] + (filtroSt === i[0] ? ' ativo' : '') + '" data-st="' + i[0] + '"><div class="n">' + i[1] + '</div><div class="l">' + i[2] + '</div></button>';
+  }).join('');
+  document.querySelectorAll('[data-st]').forEach(function(b){
+    b.onclick = function(){ filtroSt = (filtroSt === b.dataset.st) ? '' : b.dataset.st; render(); };
+  });
+}
+
+function renderChips(){
+  var cats = {}; visiveis().forEach(function(p){ if (p.categoria) cats[p.categoria] = (cats[p.categoria] || 0) + 1; });
+  var nomes = Object.keys(cats).sort();
+  var el = document.getElementById('chips-cat');
+  if (nomes.length < 2) { el.innerHTML = ''; return; }
+  el.innerHTML = '<button class="chip' + (!filtroCat ? ' ativo' : '') + '" data-c="">Todos</button>' +
+    nomes.map(function(n){ return '<button class="chip' + (filtroCat === n ? ' ativo' : '') + '" data-c="' + esc(n) + '">' + SV.icone(n) + ' ' + esc(n) + ' <span style="opacity:.6">' + cats[n] + '</span></button>'; }).join('');
+  el.querySelectorAll('[data-c]').forEach(function(b){ b.onclick = function(){ filtroCat = b.dataset.c; render(); }; });
+}
+
+function renderLista(){
+  if (!P) return;
+  var q = SV.norm(document.getElementById('q').value.trim()), num = /^\d+$/.test(q) ? SV.pad(q) : null;
+  var lista = visiveis().filter(function(p){
+    if (filtroCat && p.categoria !== filtroCat) return false;
+    if (filtroSt && SV.statusDe(p, U[p.id]) !== filtroSt) return false;
+    if (!q) return true;
+    if (num && p.id === num) return true;
+    var u = U[p.id];
+    return SV.norm([p.id, p.descricao, p.marcaModelo, p.setor, p.categoria, p.responsavel, u && u.nome].join(' ')).indexOf(q) > -1;
+  });
+  // em uso / atrasados primeiro quando não há busca
+  var el = document.getElementById('lista');
+  if (!Object.keys(P).length) { el.innerHTML = '<div class="vazio"><div class="ico">📦</div>Nenhum patrimônio cadastrado ainda.</div>'; return; }
+  if (!lista.length) { el.innerHTML = '<div class="vazio"><div class="ico">🔍</div>Nada encontrado.</div>'; return; }
+  el.innerHTML = lista.map(function(p){
+    var u = U[p.id], st = SV.statusDe(p, u);
+    return '<a class="item' + (st === 'atraso' ? ' atraso' : '') + '" href="patrimonio.html?id=' + encodeURIComponent(p.id) + '">' +
+      '<div class="item-foto">' + SV.fotoOuIcone(p) + '</div>' +
+      '<div class="item-corpo"><div class="item-topo">' + SV.placa(p.id) + '</div>' +
+      '<div class="item-tit">' + esc(p.descricao) + '</div>' +
+      '<div class="item-sub">' + esc([p.marcaModelo, p.setor].filter(Boolean).join(' · ') || p.categoria || '') + '</div>' +
+      (u ? '<div class="item-uso">👤 ' + esc(u.nome) + ' · há ' + SV.desde(u.inicio) + '</div>' : '') +
+      '</div><div class="item-dir">' + SV.pill(st) + '</div></a>';
+  }).join('');
+}
+})();
+</script>
+</body>
+</html>

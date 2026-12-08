@@ -1,0 +1,32 @@
+rules_version = '2';
+// ============================================================
+// SuperVille — Controle de Patrimônio v2 — Regras do Firestore
+// Cole em: Firebase Console → Firestore Database → Regras → Publicar
+//
+// O login do painel é próprio do sistema (usuário e senha, sem e-mail),
+// então o banco precisa aceitar leitura e escrita do site — igual ao
+// sistema antigo. Estas regras só liberam as coleções que o sistema usa
+// e bloqueiam qualquer outra coisa.
+// ============================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function colecaoDoSistema(c) {
+      return c in [
+        // sistema novo
+        'patrimonios', 'patrimonios_fotos', 'colaboradores', 'usos', 'movimentacoes',
+        'notificacoes', 'log', 'config', 'usuarios_admin',
+        // sistema antigo (mantido como backup / migração)
+        'usos_ativos', 'patrimonios_extra', 'patrimonios_override', 'bloqueados',
+        'liberacoes_pendentes', 'log_alteracoes', 'historico'
+      ];
+    }
+
+    match /{colecao}/{id} {
+      allow read, write: if colecaoDoSistema(colecao);
+    }
+    match /historico/{pid}/movimentacoes/{id} {
+      allow read, write: if true;
+    }
+  }
+}

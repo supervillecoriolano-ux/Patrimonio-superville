@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Etiquetas QR — Patrimônio SuperVille</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css?v=20261208">
+<style>
+  body{background:#E9ECEB}
+  .barra-imp{max-width:900px;margin:18px auto 0;padding:0 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .barra-imp p{flex:1;color:var(--suave);font-size:14px;min-width:220px}
+  .folha{max-width:900px;margin:14px auto 40px;background:#fff;padding:10mm;display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;box-shadow:0 8px 30px rgba(0,0,0,.08)}
+  .etq{border:1px dashed #BFC6C2;border-radius:6px;padding:3mm;display:flex;gap:3mm;align-items:center;break-inside:avoid;page-break-inside:avoid;min-height:30mm}
+  .etq .qr img,.etq .qr canvas{width:24mm!important;height:24mm!important;display:block}
+  .etq .tx{min-width:0;flex:1}
+  .etq .num{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:900;font-size:20px;line-height:1;letter-spacing:1px}
+  .etq .ds{font-size:10.5px;font-weight:700;margin-top:3px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .etq .rd{font-size:8.5px;color:#777;margin-top:3px;text-transform:uppercase;letter-spacing:1px}
+  @media(max-width:640px){.folha{grid-template-columns:repeat(2,1fr)}}
+  @media print{
+    body{background:#fff}.barra-imp{display:none}
+    .folha{box-shadow:none;margin:0;max-width:none;padding:0;grid-template-columns:repeat(3,1fr)}
+    @page{size:A4;margin:10mm}
+  }
+</style>
+</head>
+<body>
+<div class="barra-imp"><p id="info">Carregando...</p><button class="btn btn-pri" onclick="window.print()">🖨️ Imprimir</button><a class="btn btn-sec" href="admin.html#patrimonios">← Voltar</a></div>
+<div class="folha" id="folha"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="core.js?v=20261208"></script>
+<script>
+(function(){
+  var ids = (SV.param('ids') || '').split(',').map(SV.pad).filter(Boolean);
+  if (!ids.length) { document.getElementById('info').textContent = 'Nenhum patrimônio selecionado.'; return; }
+  Promise.all(ids.map(function(id){ return SV.db.collection('patrimonios').doc(id).get(); })).then(function(docs){
+    var folha = document.getElementById('folha'), n = 0;
+    docs.forEach(function(d){
+      if (!d.exists) return; n++;
+      var p = d.data(), div = document.createElement('div');
+      div.className = 'etq';
+      div.innerHTML = '<div class="qr"></div><div class="tx"><div class="num">#' + SV.esc(d.id) + '</div><div class="ds">' + SV.esc(p.descricao || '') + '</div><div class="rd">SuperVille · Patrimônio</div></div>';
+      folha.appendChild(div);
+      new QRCode(div.querySelector('.qr'), { text: SV.urlBase() + 'patrimonio.html?id=' + d.id, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
+    });
+    document.getElementById('info').innerHTML = '<b>' + n + '</b> etiqueta(s). Recorte e cole no patrimônio — ao escanear, abre a página dele com os botões de Retirar/Devolver.';
+  }).catch(function(e){ document.getElementById('info').textContent = 'Erro: ' + e.message; });
+})();
+</script>
+</body>
+</html>
