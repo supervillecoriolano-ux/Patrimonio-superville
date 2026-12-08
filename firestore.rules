@@ -1,0 +1,90 @@
+rules_version = '2';
+// ============================================================
+// SuperVille — Controle de Patrimônio v2 — Regras do Firestore
+// Cole este conteúdo em: Firebase Console → Firestore Database → Regras → Publicar
+// ============================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function logado() { return request.auth != null; }
+    function isAdmin() {
+      return logado() && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+    }
+    function novo() { return request.resource.data; }
+
+    // Lista de administradores (e-mail como ID do documento)
+    match /admins/{email} {
+      allow read: if logado() && (request.auth.token.email.lower() == email || isAdmin());
+      // Primeira configuração: o primeiro administrador cria o próprio acesso (só enquanto o sistema não foi instalado)
+      allow create: if isAdmin() || (
+        logado() && request.auth.token.email.lower() == email
+        && !exists(/databases/$(database)/documents/config/instalado)
+        && existsAfter(/databases/$(database)/documents/config/instalado)
+      );
+      allow update, delete: if isAdmin();
+    }
+    match /config/instalado {
+      allow read: if true;
+      allow create: if logado() && !exists(/databases/$(database)/documents/config/instalado);
+      allow update, delete: if isAdmin();
+    }
+
+    // Configurações: a parte pública é lida por todos; a privada (código do QR) só pelo admin
+    match /config/geral { allow read: if true; allow write: if isAdmin(); }
+    match /config/privado { allow read, write: if isAdmin(); }
+
+    // Cadastros (somente o admin altera)
+    match /patrimonios/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /patrimonios_fotos/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /colaboradores/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    // Usos em andamento (retirada cria, devolução apaga)
+    match /usos/{pid} {
+      allow read: if true;
+      allow create: if isAdmin() || (
+        novo().patrimonioId == pid
+        && novo().inicio is number
+        && novo().nome is string && novo().nome.size() > 0 && novo().nome.size() <= 100
+        && novo().atrasoNotificado == false
+        && exists(/databases/$(database)/documents/patrimonios/$(pid))
+      );
+      allow update: if isAdmin() || (
+        novo().diff(resource.data).affectedKeys().hasOnly(['atrasoNotificado'])
+        && novo().atrasoNotificado == true
+      );
+      allow delete: if true;
+    }
+
+    // Movimentações (fotos e histórico) — qualquer um registra, só o admin lê
+    match /movimentacoes/{id} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isAdmin() || (
+        novo().tipo in ['Retirada', 'Devolução']
+        && novo().patrimonioId is string
+        && novo().ts is number
+        && (!('foto' in novo()) || novo().foto == null || (novo().foto is string && novo().foto.size() < 400000))
+      );
+    }
+
+    // Central de notificações — qualquer um gera, só o admin lê
+    match /notificacoes/{id} {
+      allow read, update, delete: if isAdmin();
+      allow create: if novo().lida == false
+        && novo().titulo is string && novo().titulo.size() < 200
+        && novo().texto is string && novo().texto.size() < 1000;
+    }
+
+    // Registro de alterações do admin
+    match /log/{id} { allow read, write: if isAdmin(); }
+
+    // ── Sistema antigo: somente leitura para o admin (usado na importação) ──
+    match /historico/{pid}/movimentacoes/{id} { allow read: if isAdmin(); }
+    match /patrimonios_extra/{id} { allow read: if isAdmin(); }
+    match /patrimonios_override/{id} { allow read: if isAdmin(); }
+    match /usos_ativos/{id} { allow read: if isAdmin(); }
+    match /bloqueados/{id} { allow read: if isAdmin(); }
+    match /liberacoes_pendentes/{id} { allow read: if isAdmin(); }
+    match /log_alteracoes/{id} { allow read: if isAdmin(); }
+  }
+}

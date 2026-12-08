@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Patrimônio — SuperVille</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=20261208">
+</head>
+<body>
+<header class="topo">
+  <div class="topo-in">
+    <a class="marca" href="index.html"><img src="logo.png" alt="SuperVille"><div><b>super<span>ville</span></b><small>Controle de Patrimônio</small></div></a>
+    <div class="topo-acoes"><a class="btn-topo" href="index.html">← Lista</a></div>
+  </div>
+</header>
+<main class="wrap" style="max-width:760px" id="main"><div class="carregando"><div class="spin"></div><span>Carregando...</span></div></main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="jsqr.min.js"></script>
+<script src="core.js?v=20261208"></script>
+<script>
+(function(){
+var esc = SV.esc, id = SV.pad(SV.param('id') || ''), p = null, uso = null, carregou = false, foto = null;
+var main = document.getElementById('main');
+if (!id) { main.innerHTML = '<div class="nao-achado"><h2>Ops!</h2><p>Nenhum número de patrimônio informado.</p><a class="btn btn-sec" href="index.html">Ver lista</a></div>'; return; }
+
+SV.ouvirConfig(render);
+SV.db.collection('patrimonios').doc(id).onSnapshot(function(s){
+  carregou = true; p = s.exists ? Object.assign({ id: s.id }, s.data()) : null;
+  if (p && p.temFoto && !foto) SV.db.collection('patrimonios_fotos').doc(id).get().then(function(d){ if (d.exists) { foto = d.data().foto; render(); } }).catch(function(){});
+  render();
+}, SV.erroConexao);
+SV.db.collection('usos').doc(id).onSnapshot(function(s){
+  uso = s.exists ? s.data() : null;
+  var m = {}; if (uso) m[id] = uso; SV.verificarAtrasos(m);
+  render();
+}, SV.erroConexao);
+setInterval(render, 30000);
+
+function campo(rot, val, cls){ return val ? '<div class="campo-v ' + (cls || '') + '"><label>' + rot + '</label><div' + (cls === 'mono' ? ' class="mono"' : '') + '>' + esc(val) + '</div></div>' : ''; }
+
+function render(){
+  if (!carregou) return;
+  if (!p) { main.innerHTML = '<div class="nao-achado"><h2>#' + esc(id) + '</h2><p>Patrimônio não encontrado.</p><a class="btn btn-sec" href="index.html">Ver lista</a></div>'; return; }
+  document.title = '#' + p.id + ' ' + (p.descricao || '') + ' — SuperVille';
+  var st = SV.statusDe(p, uso), meu = SV.meuAparelho() === p.id, h = '';
+
+  h += '<div class="det-hero"><div class="det-foto">' + (foto || p.thumb ? '<img id="det-img" src="' + (foto || p.thumb) + '" alt="">' : SV.icone(p.categoria)) + '</div>' +
+       '<div style="min-width:0">' + SV.placa(p.id, 'placa-g') + '<h1>' + esc(p.descricao) + '</h1><p>' + esc(p.marcaModelo || p.categoria || '') + '</p>' +
+       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' + SV.pill(st) + (meu ? '<span class="tag tag-verde">📱 Este aparelho</span>' : '') + '</div></div></div>';
+
+  // Ações de retirada / devolução
+  if (p.emprestavel && p.situacao !== 'Baixado') {
+    h += '<div class="card acao-card" style="margin-bottom:14px">';
+    if (uso) {
+      var atr = SV.atrasado(uso);
+      if (atr) h += '<div class="aviso aviso-verm">⏰ <div><b>Devolução atrasada</b> há ' + SV.fmtDur((Date.now() - uso.prazo) / 6e4) + '.</div></div>';
+      h += '<div class="info">Com <strong>' + esc(uso.nome) + '</strong>' + (uso.setor ? ' · ' + esc(uso.setor) : '') + '<br>Retirado ' + SV.quando(uso.inicio).toLowerCase() + ' (há ' + SV.desde(uso.inicio) + ')<br>' + esc(SV.textoPrazo(uso)) +
+           (uso.motivo ? '<br>Motivo: ' + esc(uso.motivo) : '') + '</div>' +
+           '<button class="btn ' + (atr ? 'btn-perigo' : 'btn-preto') + ' btn-grande btn-bloco" id="b-dev">↩️ Devolver</button>';
+    } else if (p.situacao === 'Manutenção') {
+      h += '<div class="aviso aviso-lar" style="margin:0">🔧 Em manutenção — não pode ser retirado agora.</div>';
+    } else {
+      var hr = SV.prazoHoras(p);
+      h += '<div class="info">Disponível para retirada. ' + (hr ? 'Prazo de devolução: <strong>' + hr + 'h</strong>.' : '<strong>Sem prazo</strong> de devolução.') + '</div>' +
+           '<button class="btn btn-pri btn-grande btn-bloco" id="b-ret">▶️ Retirar</button>';
+    }
+    h += '</div>';
+  } else if (p.situacao === 'Manutenção') {
+    h += '<div class="aviso aviso-lar">🔧 Este patrimônio está em manutenção.</div>';
+  } else if (p.situacao === 'Baixado') {
+    h += '<div class="aviso aviso-lar">Este patrimônio foi baixado (não está mais em uso).</div>';
+  }
+
+  // Dados
+  var prazoTxt = p.emprestavel ? (SV.prazoHoras(p) ? SV.prazoHoras(p) + ' horas' : 'Sem prazo') : '';
+  h += '<div class="card" style="overflow:hidden"><div class="campos">' +
+    campo('Categoria', p.categoria) + campo('Marca / Modelo', p.marcaModelo) +
+    campo('Setor', p.setor) + campo('Responsável', p.responsavel) +
+    campo('Nº de série', p.serie, 'mono') + campo('IMEI', p.imei, 'mono') +
+    campo('Estado', p.estado) + campo('Prazo de devolução', prazoTxt) +
+    campo('Observações', p.obs, 'largo') +
+    '</div></div>';
+
+  if (p.emprestavel && SV.CATS_CARREGAR.indexOf(p.categoria) > -1) {
+    h += '<div style="margin-top:14px">' + (meu
+      ? '<button class="btn btn-claro btn-bloco" id="b-desfixar">📱 Este celular é o #' + esc(p.id) + ' · Remover identificação</button>'
+      : '<button class="btn btn-sec btn-bloco" id="b-fixar">📌 Este celular é o #' + esc(p.id) + ' — fixar na tela inicial</button>') +
+      '<p class="ajuda" style="text-align:center">Use no próprio aparelho para ele abrir já com os botões de Retirar/Devolver.</p></div>';
+  }
+
+  main.innerHTML = h;
+  var g = function(i){ return document.getElementById(i); };
+  if (g('b-ret')) g('b-ret').onclick = function(){ SV.abrirRetirada(p); };
+  if (g('b-dev')) g('b-dev').onclick = function(){ SV.abrirDevolucao(p, uso); };
+  if (g('b-fixar')) g('b-fixar').onclick = function(){ SV.fixarAparelho(p.id); render(); SV.dicaTelaInicial(); };
+  if (g('b-desfixar')) g('b-desfixar').onclick = function(){ SV.fixarAparelho(''); render(); SV.toast('Identificação removida.'); };
+  if (g('det-img')) g('det-img').onclick = function(){ SV.verFoto(foto || p.thumb, '#' + esc(p.id) + ' — ' + esc(p.descricao)); };
+}
+})();
+</script>
+</body>
+</html>
